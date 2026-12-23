@@ -7,6 +7,7 @@ import Heatmap from './components/Heatmap.vue'
 import ResidualPhotoLab from './components/ResidualPhotoLab.vue'
 import type { Feature, Info, Result, ModelKey } from './types'
 const props=withDefaults(defineProps<{paperMode?:boolean}>(),{paperMode:false})
+const uploadLimitMB = import.meta.env.MODE === 'hosted' ? 4 : 10
 const info = shallowRef<Info | null>(null)
 const result = shallowRef<Result | null>(null)
 const samples = ref<{id: string; label: number; name: string; url: string; source: string}[]>([])
@@ -60,7 +61,7 @@ watch(view, value => { if(value==='residual') { operation.value='output'; select
 function setFile(value: File) {
  error.value=''
  if(!['image/jpeg','image/png','image/webp'].includes(value.type)) {error.value='请选择 JPG、PNG 或 WebP 图片。'; return}
- if(value.size>10*1024*1024) {error.value='图片超过 10 MB，请缩小后重试。'; return}
+ if(value.size>uploadLimitMB*1024*1024) {error.value=`图片超过 ${uploadLimitMB} MB，请缩小后重试。`; return}
  if(preview.value.startsWith('blob:')) URL.revokeObjectURL(preview.value)
  file.value=value; preview.value=URL.createObjectURL(value); fileName.value=value.name; result.value=null
 }
@@ -106,12 +107,12 @@ onUnmounted(() => {clearInterval(poll); document.removeEventListener('keydown',e
     <section class="input-section"><div class="section-title"><span>输入图片</span></div>
      <input ref="input" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" :disabled="busy" @change="onFile" />
      <button class="upload-zone" :class="{dragging,filled:preview}" :disabled="busy" @click="input?.click()" @dragover.prevent="dragging=true" @dragleave.prevent="dragging=false" @drop.prevent="onDrop">
-      <img v-if="preview" :src="preview" alt="上传的原始图片"/><template v-else><div class="upload-icon"><ImagePlus :size="25"/></div><strong>上传图片</strong><span>点击或拖入</span><small>JPG / PNG / WebP · 最大 10 MB</small></template><span v-if="preview" class="replace"><Upload :size="13"/> 更换图片</span>
+      <img v-if="preview" :src="preview" alt="上传的原始图片"/><template v-else><div class="upload-icon"><ImagePlus :size="25"/></div><strong>上传图片</strong><span>点击或拖入</span><small>JPG / PNG / WebP · 最大 {{uploadLimitMB}} MB</small></template><span v-if="preview" class="replace"><Upload :size="13"/> 更换图片</span>
      </button>
      <div v-if="preview" class="file-name">{{fileName}}</div>
      <div class="samples-label">示例图片</div><div class="samples"><button v-for="sample in samples" :key="sample.id" :disabled="busy" @click="useSample(sample.url,sample.name)"><img :src="sample.url" :alt="sample.name"/><span>{{sample.name}}</span><ArrowUpRight :size="12"/></button><p v-if="!samples.length" class="muted tiny">数据准备后显示示例图片</p></div>
      <button class="analyze-button" :disabled="!file||busy||(mode==='trained'&&!info?.trained_ready)" @click="analyze"><LoaderCircle v-if="busy" :size="16" class="spin"/><Play v-else :size="14" fill="currentColor"/>{{busy?'正在提取特征…':'开始实验'}}<ArrowRight v-if="!busy" :size="16"/></button>
-     <p class="privacy">图片仅在本地处理</p>
+     <p class="privacy">分析时图片会上传到本站服务器，仅在内存中处理，不保存。</p>
     </section>
     <section class="network-section"><div class="section-title"><span>网络路径</span></div>
      <div class="network-list"><button v-for="(node,index) in stages" :key="node.name" class="network-node" :class="{selected:stage===index}" @click="pickStage(index)"><span class="node-index">{{String(index).padStart(2,'0')}}</span><div><strong>{{node.name}}</strong><small>{{node.detail}}</small></div><span v-if="index>=2&&index<=4&&model!=='cnn'" class="shortcut-symbol"><GitBranch :size="15"/></span><span v-else class="node-dot"></span></button></div>

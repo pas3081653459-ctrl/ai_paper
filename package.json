@@ -1,0 +1,7 @@
+{
+  "name": "channel-lab-public",
+  "private": true,
+  "scripts": {
+    "build": "npm --prefix channel_lab/frontend run build -- --mode hosted"
+  }
+}

@@ -26,6 +26,20 @@ cd channel_lab/frontend && npm ci && npm run build && cd ../..
 
 模型目录默认 `channel_lab/models/<name>`，也可用 `CHANNEL_LAB_*_MODEL` 环境变量指定（见 `channel_lab/experiments.env.example`、`ddpm.env.example`）。
 
+## 公网托管版（Vite + Python 函数）
+
+发布目录为仓库根目录。`vercel.json` 指定前端安装和构建命令、静态目录以及 `/api/*` 到 `api/lab.py` 的转发。根目录的 `requirements.txt` 仅用于 Linux x86-64、Python 3.12 的 CPU 运行环境，需要托管平台支持大于 500 MB 的 Python 函数和流式响应。
+
+```bash
+npm --prefix channel_lab/frontend ci --include=dev
+npm run build
+# 在上文的本地 Python 环境中验证，两个终端分别运行：
+.venv/bin/python -m uvicorn api.lab:app --port 8000
+npm --prefix channel_lab/frontend run preview
+```
+
+公网版使用公开原文链接，不重新分发 PDF。CNN/ResNet 使用仓库中的真实权重，图片上传限制为 4 MB。ReAct 读者模式按当前页面的操作记录重新执行，不需要服务器保存会话。公网入口不会开放付费模型调用、额外权重推理、共享生成任务或缓存管理。需要这些功能时使用下方的独立 Docker 部署并配置访问控制。
+
 ## 部署（Docker）
 
 ```bash
