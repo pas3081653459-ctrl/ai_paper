@@ -8,9 +8,29 @@ const mode=ref('human'),fault=ref(false),query=ref('玻璃之舟'),documentId=re
 let disposed=false
 async function api<T>(path:string,body?:unknown,method='GET'):Promise<T>{const r=await fetch('/api/experiments/react'+path,{method,headers:{'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});const data=await r.json();if(!r.ok)throw Error(typeof data.detail==='string'?data.detail:JSON.stringify(data.detail));return data}
 async function refresh(){try{const c=await api<{configured:boolean;problems:string[];model:string}>('/config');if(!disposed)config.value=c}catch(e){if(!disposed)error.value=String(e)}}
-async function start(){busy.value=true;error.value='';try{const s=await api<Session>('/sessions',{mode:mode.value,fault:fault.value},'POST');if(!disposed){previous.value=session.value;session.value=s;documentId.value='';answer.value='';sources.value=''}}catch(e){if(!disposed)error.value=String(e)}finally{if(!disposed)busy.value=false}}
-async function act(action?:Action){if(!session.value||busy.value)return;busy.value=true;error.value='';try{const s=await api<Session>(`/sessions/${session.value.id}/step`,action??null,'POST');if(!disposed)session.value=s}catch(e){if(!disposed)error.value=String(e)}finally{if(!disposed)busy.value=false}}
-async function remove(){if(!session.value)return;try{await api(`/sessions/${session.value.id}`,undefined,'DELETE');session.value=null}catch(e){error.value=String(e)}}
+const hosted = import.meta.env.MODE === 'hosted'
+async function replay(current?:Session, action?:Action):Promise<Session>{
+ const actions=current?.events.map(event=>event.action)??[]
+ if(action)actions.push(action)
+ const result=await api<Omit<Session,'id'>>('/replay',{fault:current?.fault??fault.value,actions},'POST')
+ return {...result,id:current?.id??crypto.randomUUID()} as Session
+}
+async function start(){
+ busy.value=true;error.value=''
+ try{
+  const s=hosted?await replay():await api<Session>('/sessions',{mode:mode.value,fault:fault.value},'POST')
+  if(!disposed){previous.value=session.value;session.value=s;documentId.value='';answer.value='';sources.value=''}
+ }catch(e){if(!disposed)error.value=String(e)}finally{if(!disposed)busy.value=false}
+}
+async function act(action?:Action){
+ if(!session.value||busy.value)return
+ busy.value=true;error.value=''
+ try{
+  const s=hosted?await replay(session.value,action):await api<Session>(`/sessions/${session.value.id}/step`,action??null,'POST')
+  if(!disposed)session.value=s
+ }catch(e){if(!disposed)error.value=String(e)}finally{if(!disposed)busy.value=false}
+}
+async function remove(){if(!session.value)return;try{if(!hosted)await api(`/sessions/${session.value.id}`,undefined,'DELETE');session.value=null}catch(e){error.value=String(e)}}
 function download(){const url=URL.createObjectURL(new Blob([JSON.stringify({schema_version:1,paper_id:'21',source:'executed-environment',current:session.value,comparison:previous.value},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='react-actions.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 onMounted(refresh);onUnmounted(()=>{disposed=true})
 </script>
