@@ -1,5 +1,5 @@
-# Hosted Python 3.12 (Linux x86-64): avoid the CUDA runtime and optional workers.
-torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.16.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl#sha256=3fbb45061f100b1ecc181ae0f4cae84f485569b51b59d069dff1127e2afb199e
+# Hosted CPU inference only. Training and export dependencies stay offline.
+onnxruntime==1.32.0
 numpy>=1.24
 Pillow>=10
 fastapi>=0.115

@@ -1,29 +1,79 @@
 """Public, stateless API. Keep local workers, shared jobs and paid services private."""
 import json
+import time
+
+import numpy as np
+import onnxruntime as ort
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from channel_lab.backend import app as lab
+from channel_lab.backend import photo_api as lab
+from channel_lab.backend.data import ARTIFACTS
 from channel_lab.backend.react_api import Action, MAX_STEPS
 from channel_lab.backend.react_environment import TASK, VERSION, execute
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_middleware(lab.UploadBodyLimit)
-app.get('/api/health')(lab.health)
-app.get('/api/models')(lab.model_info)
-app.get('/api/samples')(lab.sample_list)
+app.get('/api/samples')(lab.samples)
 app.get('/api/samples/{sample_id}')(lab.sample_image)
+
+
+def load_models():
+    info = lab.metadata()
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = 1
+    sessions = {'trained': {}, 'random': {}}
+    parameters = {}
+    for mode, models in sessions.items():
+        for name in ('cnn', 'resnet'):
+            path = ARTIFACTS / 'hosted' / f'{name}-{mode}.onnx'
+            if not path.is_file():
+                continue
+            session = ort.InferenceSession(str(path), options, providers=['CPUExecutionProvider'])
+            meta = session.get_modelmeta().custom_metadata_map
+            if mode == 'trained' and (not info or meta['split_hash'] != info['split_hash']):
+                raise RuntimeError('权重与实验元数据不一致')
+            models[name] = session, json.loads(meta['specs'])
+            parameters[name] = int(meta['parameters'])
+    return sessions, lab.describe_models(len(sessions['trained']) == 2, info, parameters)
+
+
+MODELS, INFO = load_models()
+
+
+@app.get('/api/health')
+def health():
+    return {'ok': True, 'trained_ready': INFO['trained_ready']}
+
+
+@app.get('/api/models')
+def model_info():
+    return INFO
 
 
 @app.post('/api/analyze')
 async def analyze(file: UploadFile = File(...), mode: str = 'trained'):
-    if file.size is None or file.size > 4 * 1024 * 1024:
-        raise HTTPException(413, '公网版图片上限为 4 MB')
-    result = await lab.analyze(file, mode)
+    image, original_size = await lab.read_photo(file, mode, limit=4 * 1024**2)
+    if len(MODELS[mode]) != 2:
+        raise HTTPException(503, '所选模式的权重尚未就绪')
+    inputs = np.asarray(image, dtype=np.float32).transpose(2, 0, 1)[None] / 255
+    started = time.perf_counter()
+    results = {}
+    for name, (session, specs) in MODELS[mode].items():
+        probabilities, *features = session.run(['probabilities', *specs], {'image': inputs})
+        results[name] = {
+            'probabilities': probabilities[0].tolist(),
+            'prediction': int(probabilities[0].argmax()),
+            'features': {key: {**lab.pack_feature(value), **specs[key]}
+                         for key, value in zip(specs, features, strict=True)},
+        }
+    result = {'mode': mode, 'preprocessed': lab.png_url(image), 'original_size': original_size,
+              'input_shape': list(inputs.shape), 'milliseconds': round((time.perf_counter()-started)*1000, 1),
+              'models': results}
     # The two full float32 traces exceed the host's buffered response limit.
     data = json.dumps(result, separators=(',', ':'), ensure_ascii=False, allow_nan=False).encode()
 

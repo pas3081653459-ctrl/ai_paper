@@ -28,15 +28,18 @@ cd channel_lab/frontend && npm ci && npm run build && cd ../..
 
 ## 公网托管版（Vite + Python 函数）
 
-发布目录为仓库根目录。`vercel.json` 指定前端安装和构建命令、静态目录以及 `/api/*` 到 `api/lab.py` 的转发。根目录的 `requirements.txt` 仅用于 Linux x86-64、Python 3.12 的 CPU 运行环境，需要托管平台支持大于 500 MB 的 Python 函数和流式响应。
+发布目录为仓库根目录。`vercel.json` 指定前端安装和构建命令、静态目录以及 `/api/*` 到 `api/lab.py` 的转发。托管版使用 Python 3.12 和 ONNX Runtime 执行两个小模型，流式返回完整特征。运行时不依赖 PyTorch。
 
 ```bash
 npm --prefix channel_lab/frontend ci --include=dev
 npm run build
+.venv/bin/pip install -r requirements.txt
 # 在上文的本地 Python 环境中验证，两个终端分别运行：
 .venv/bin/python -m uvicorn api.lab:app --port 8000
 npm --prefix channel_lab/frontend run preview
 ```
+
+`channel_lab/artifacts/hosted/` 包含已训练和固定种子随机初始化两种模式的计算图。修改模型、重训或替换 `.pt` 后，在安装了 PyTorch 的本地环境执行 `.venv/bin/pip install onnx`、`.venv/bin/python -m channel_lab.backend.export_hosted`，再运行 `.venv/bin/python -m pytest channel_lab/tests -q` 对比所有特征和分类结果，提交更新的四份 `.onnx`。普通托管构建直接使用已提交的计算图。
 
 公网版使用公开原文链接，不重新分发 PDF。CNN/ResNet 使用仓库中的真实权重，图片上传限制为 4 MB。ReAct 读者模式按当前页面的操作记录重新执行，不需要服务器保存会话。公网入口不会开放付费模型调用、额外权重推理、共享生成任务或缓存管理。需要这些功能时使用下方的独立 Docker 部署并配置访问控制。
 

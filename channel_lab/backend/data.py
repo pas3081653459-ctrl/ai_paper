@@ -4,7 +4,6 @@ import hashlib
 import json
 import numpy as np
 from PIL import Image, ImageOps
-import torch
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / 'data'
@@ -41,6 +40,8 @@ def split_records(seed=42):
 
 
 def load_tensors(records):
+    import torch
+
     images, labels = [], []
     for name, label in records:
         with Image.open(DATA / 'images' / f'{name}.jpg') as image:

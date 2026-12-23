@@ -1,6 +1,38 @@
+import base64
+
+import numpy as np
+import pytest
 from fastapi.testclient import TestClient
 
+pytest.importorskip('onnxruntime', reason='Hosted tests require the root requirements.txt')
 from api.lab import app
+
+
+@pytest.mark.parametrize('mode', ['trained', 'random'])
+def test_export_matches_pytorch(mode):
+    pytest.importorskip('torch')
+    from channel_lab.backend.app import app as original
+
+    with TestClient(app) as hosted, TestClient(original) as local:
+        assert hosted.get('/api/models').json() == local.get('/api/models').json()
+        for sample in hosted.get('/api/samples').json():
+            image = hosted.get(sample['url']).content
+            path = f'/api/analyze?mode={mode}'
+            expected = local.post(path, files={'file': image}).json()['models']
+            actual = hosted.post(path, files={'file': image}).json()['models']
+            for name, reference in expected.items():
+                model = actual[name]
+                assert model['prediction'] == reference['prediction']
+                np.testing.assert_allclose(model['probabilities'], reference['probabilities'], atol=1e-5)
+                assert model['features'].keys() == reference['features'].keys()
+                for key, feature in reference['features'].items():
+                    output = model['features'][key]
+                    for field in ('shape', 'input_shape', 'parameters', 'operation', 'kernel', 'stride'):
+                        assert output[field] == feature[field]
+                    np.testing.assert_allclose(
+                        np.frombuffer(base64.b64decode(output['data']), dtype='<f4'),
+                        np.frombuffer(base64.b64decode(feature['data']), dtype='<f4'),
+                        atol=1e-4, rtol=1e-5, err_msg=f'{name}/{key}')
 
 
 def test_hosted_sample_and_upload():
